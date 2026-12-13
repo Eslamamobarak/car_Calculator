@@ -1,0 +1,868 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#090d16">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <title>TrafficVision Pro - رادار المرور الذكي</title>
+    <link id="manifest-link" rel="manifest" href="">
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.17.0/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+    <style>
+        :root {
+            --bg-dark: #090d16;
+            --card-bg: rgba(17, 24, 39, 0.85);
+            --border-color: rgba(255, 255, 255, 0.12);
+            --primary: #38bdf8;
+            --accent: #10b981;
+            --warning: #f59e0b;
+            --danger: #ef4444;
+            --purple: #a855f7;
+            --text-main: #f8fafc;
+            --text-muted: #94a3b8;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; -webkit-tap-highlight-color: transparent; }
+        body { background-color: var(--bg-dark); color: var(--text-main); height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+
+        /* الشاشات الرئيسية */
+        .screen { display: none; flex-direction: column; height: 100vh; width: 100%; overflow-y: auto; }
+        .screen.active { display: flex; }
+
+        /* 1. شاشة البداية (Dashboard) */
+        #home-screen { padding: 20px 16px 30px; gap: 16px; background: radial-gradient(circle at top right, #1e293b, #090d16 70%); }
+        .header { display: flex; justify-content: space-between; align-items: center; }
+        .brand { display: flex; align-items: center; gap: 10px; }
+        .brand-icon { width: 42px; height: 42px; background: linear-gradient(135deg, #38bdf8, #6366f1); border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 1.4rem; box-shadow: 0 4px 15px rgba(56, 189, 248, 0.3); }
+        .brand h1 { font-size: 1.2rem; font-weight: 800; }
+        .brand p { font-size: 0.75rem; color: var(--text-muted); }
+
+        .icon-btn { background: var(--card-bg); border: 1px solid var(--border-color); color: var(--text-main); width: 40px; height: 40px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 1.1rem; cursor: pointer; }
+
+        /* بانر التثبيت كتطبيق */
+        #install-banner {
+            display: none; background: linear-gradient(90deg, rgba(56,189,248,0.15), rgba(99,102,241,0.15));
+            border: 1px solid rgba(56,189,248,0.4); border-radius: 14px; padding: 12px 14px;
+            align-items: center; justify-content: space-between; gap: 10px;
+        }
+        #install-banner p { font-size: 0.8rem; color: #e2e8f0; }
+        .btn-install { background: var(--primary); color: #090d16; border: none; padding: 8px 14px; border-radius: 10px; font-weight: 800; font-size: 0.8rem; cursor: pointer; white-space: nowrap; }
+
+        /* بطاقة التشغيل الرئيسية */
+        .hero-card {
+            background: linear-gradient(145deg, #1e293b, #0f172a); border: 1px solid var(--border-color);
+            border-radius: 20px; padding: 20px; text-align: center; display: flex; flex-direction: column; gap: 14px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.4);
+        }
+        .hero-card h2 { font-size: 1.15rem; font-weight: 700; }
+        .hero-card p { font-size: 0.82rem; color: var(--text-muted); line-height: 1.5; }
+        .start-actions { display: flex; gap: 10px; }
+        .btn-primary {
+            flex: 1.5; background: linear-gradient(135deg, #10b981, #059669); color: white; border: none;
+            padding: 14px; border-radius: 14px; font-size: 0.95rem; font-weight: 800; cursor: pointer;
+            display: flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 4px 15px rgba(16, 185, 129, 0.35);
+        }
+        .btn-secondary {
+            flex: 1; background: rgba(99, 102, 241, 0.2); border: 1px solid rgba(99, 102, 241, 0.5); color: #c7d2fe;
+            padding: 14px; border-radius: 14px; font-size: 0.85rem; font-weight: 700; cursor: pointer;
+        }
+
+        /* ملخص الإحصائيات في الرئيسية */
+        .section-title { font-size: 0.9rem; font-weight: 700; color: var(--text-muted); margin-top: 4px; }
+        .summary-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+        .sum-card { background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 4px; }
+        .sum-card span.val { font-size: 1.5rem; font-weight: 800; color: var(--primary); }
+        .sum-card span.lbl { font-size: 0.78rem; color: var(--text-muted); }
+
+        /* سجل العلامات التجارية المكتشفة */
+        .brands-list { background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 16px; padding: 14px; flex: 1; min-height: 140px; overflow-y: auto; }
+        .brand-item { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,0.06); font-size: 0.85rem; }
+        .brand-item:last-child { border-bottom: none; }
+        .badge { padding: 3px 8px; border-radius: 8px; font-size: 0.72rem; font-weight: 700; background: rgba(56, 189, 248, 0.15); color: var(--primary); }
+
+        /* 2. شاشة الرادار والكاميرا المباشرة */
+        #radar-screen { position: relative; background: #000; overflow: hidden; }
+        video, canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: transform 0.15s ease-out; }
+
+        /* الشريط العلوي في الكاميرا */
+        .radar-top {
+            position: absolute; top: 10px; left: 10px; right: 10px; z-index: 20;
+            display: flex; flex-direction: column; gap: 8px;
+        }
+        .top-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+        .timer-pill {
+            background: rgba(15, 23, 42, 0.85); backdrop-filter: blur(8px); border: 1px solid var(--border-color);
+            padding: 8px 12px; border-radius: 12px; display: flex; align-items: center; gap: 12px; font-size: 0.82rem; font-weight: 700;
+        }
+        .rate-highlight { color: #4ade80; font-weight: 800; }
+
+        .stats-strip {
+            background: rgba(9, 13, 22, 0.85); backdrop-filter: blur(10px); border: 1px solid var(--border-color);
+            border-radius: 14px; padding: 10px 6px; display: grid; grid-template-columns: repeat(5, 1fr); text-align: center;
+        }
+        .st-item .v { font-size: 1.15rem; font-weight: 800; color: var(--primary); display: block; }
+        .st-item.tot .v { color: #4ade80; }
+        .st-item .l { font-size: 0.68rem; color: #cbd5e1; }
+
+        /* شريط العلامات التجارية الحي */
+        .ai-brand-toast {
+            background: rgba(168, 85, 247, 0.9); color: white; padding: 8px 12px; border-radius: 12px;
+            font-size: 0.8rem; font-weight: 700; display: none; align-items: center; justify-content: space-between;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+        }
+
+        /* أدوات التحكم في الزووم وخط العدّ */
+        .radar-bottom {
+            position: absolute; bottom: 0; left: 0; right: 0; z-index: 20;
+            background: linear-gradient(to top, rgba(9,13,22,0.98) 75%, rgba(9,13,22,0));
+            padding: 16px 12px 14px; display: flex; flex-direction: column; gap: 10px;
+        }
+        .sliders-box {
+            background: rgba(30, 41, 59, 0.8); backdrop-filter: blur(6px); border: 1px solid var(--border-color);
+            border-radius: 12px; padding: 8px 12px; display: flex; flex-direction: column; gap: 6px;
+        }
+        .slider-row { display: flex; align-items: center; gap: 10px; font-size: 0.75rem; color: #cbd5e1; }
+        .slider-row span.lbl { width: 72px; white-space: nowrap; }
+        .slider-row input[type=range] { flex: 1; accent-color: var(--primary); height: 5px; }
+        .slider-row span.val { width: 38px; text-align: left; font-weight: 700; color: var(--primary); }
+
+        .controls-row { display: flex; gap: 6px; }
+        .c-btn {
+            flex: 1; padding: 11px 6px; border: none; border-radius: 12px; font-weight: 700; font-size: 0.78rem;
+            cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 4px; color: white;
+        }
+        .c-pause { background: var(--primary); color: #090d16; }
+        .c-brand { background: var(--purple); }
+        .c-snap { background: #475569; }
+        .c-export { background: var(--accent); }
+
+        /* 3. نافذة الإعدادات (Gemini API Key) */
+        .modal {
+            display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.8); z-index: 100;
+            align-items: center; justify-content: center; padding: 20px;
+        }
+        .modal.active { display: flex; }
+        .modal-card {
+            background: #1e293b; border: 1px solid var(--border-color); border-radius: 20px;
+            padding: 20px; width: 100%; max-width: 400px; display: flex; flex-direction: column; gap: 14px;
+        }
+        .modal-card h3 { font-size: 1.05rem; }
+        .modal-card p { font-size: 0.8rem; color: var(--text-muted); line-height: 1.5; }
+        .input-field {
+            width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #334155;
+            background: #0f172a; color: white; font-size: 0.85rem; direction: ltr;
+        }
+        .toggle-row { display: flex; justify-content: space-between; align-items: center; font-size: 0.85rem; }
+        .modal-actions { display: flex; gap: 10px; margin-top: 6px; }
+
+        /* شاشة التحميل */
+        #loader {
+            display: none; position: fixed; inset: 0; background: rgba(9,13,22,0.95); z-index: 90;
+            flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; padding: 20px;
+        }
+        .spinner { width: 46px; height: 46px; border: 4px solid #334155; border-top-color: var(--primary); border-radius: 50%; animation: spin 0.9s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+
+    <!-- الشاشة الأولى: الواجهة الرئيسية -->
+    <div id="home-screen" class="screen active">
+        <div class="header">
+            <div class="brand">
+                <div class="brand-icon">🚦</div>
+                <div>
+                    <h1>TrafficVision Pro</h1>
+                    <p>رادار عدّ وتصنيف المركبات بالذكاء الاصطناعي</p>
+                </div>
+            </div>
+            <button class="icon-btn" id="open-settings" title="إعدادات الذكاء الاصطناعي">⚙️</button>
+        </div>
+
+        <!-- زر التثبيت كتطبيق على الموبايل -->
+        <div id="install-banner">
+            <p>📲 ثبّت التطبيق على شاشة موبايلك للوصول السريع</p>
+            <button class="btn-install" id="btn-install-app">تثبيت التطبيق</button>
+        </div>
+
+        <div class="hero-card">
+            <h2>ابدأ رصد حركة المرور الآن</h2>
+            <p>يدعم الكاميرا المباشرة مع تحكم كامل في الزووم، مؤقت حساب معدل السيارات في الدقيقة، وتمييز الشاحنات والأتوبيسات والعلامات التجارية.</p>
+            <div class="start-actions">
+                <button class="btn-primary" id="start-camera-btn">📷 تشغيل الكاميرا</button>
+                <button class="btn-secondary" id="start-sim-btn">🛣️ تجربة محاكاة</button>
+            </div>
+        </div>
+
+        <div class="section-title">ملخص الجلسة الحالية</div>
+        <div class="summary-grid">
+            <div class="sum-card">
+                <span class="val" id="home-total">0</span>
+                <span class="lbl">إجمالي المركبات المرصودة</span>
+            </div>
+            <div class="sum-card">
+                <span class="val" id="home-rate" style="color:#4ade80;">0.0</span>
+                <span class="lbl">متوسط (مركبة / دقيقة)</span>
+            </div>
+        </div>
+
+        <div class="section-title">أحدث المركبات والعلامات التجارية المكتشفة</div>
+        <div class="brands-list" id="home-log-list">
+            <p style="text-align:center; color:#64748b; font-size:0.82rem; margin-top:35px;">لا توجد بيانات مسجلة بعد. اضغط على "تشغيل الكاميرا" للبدء.</p>
+        </div>
+    </div>
+
+    <!-- الشاشة الثانية: شاشة الكاميرا والرادار -->
+    <div id="radar-screen" class="screen">
+        <video id="video" playsinline muted></video>
+        <canvas id="canvas"></canvas>
+
+        <div class="radar-top">
+            <div class="top-row">
+                <button class="icon-btn" id="back-home-btn" style="background:rgba(15,23,42,0.85);">🏠</button>
+                <div class="timer-pill">
+                    <span>⏱️ <span id="timer-display">00:00</span></span>
+                    <span>|</span>
+                    <span class="rate-highlight">⚡ <span id="rate-display">0.0</span> / دقيقة</span>
+                </div>
+                <button class="icon-btn" id="reset-session-btn" style="background:rgba(239,68,68,0.85);">🔄</button>
+            </div>
+
+            <div class="stats-strip">
+                <div class="st-item tot"><span class="v" id="c-total">0</span><span class="l">الإجمالي</span></div>
+                <div class="st-item"><span class="v" id="c-car">0</span><span class="l">ملاكي 🚗</span></div>
+                <div class="st-item"><span class="v" id="c-truck">0</span><span class="l">شاحنة 🚚</span></div>
+                <div class="st-item"><span class="v" id="c-bus">0</span><span class="l">أتوبيس 🚌</span></div>
+                <div class="st-item"><span class="v" id="c-motorcycle">0</span><span class="l">دراجة 🏍️</span></div>
+            </div>
+
+            <div class="ai-brand-toast" id="brand-toast">
+                <span id="brand-toast-text">🔍 جاري تحليل العلامة التجارية...</span>
+            </div>
+        </div>
+
+        <div class="radar-bottom">
+            <div class="sliders-box">
+                <div class="slider-row">
+                    <span class="lbl">🔍 زووم الكاميرا</span>
+                    <input type="range" id="zoom-slider" min="1" max="5" step="0.1" value="1">
+                    <span class="val" id="zoom-val">1.0x</span>
+                </div>
+                <div class="slider-row">
+                    <span class="lbl">📏 مكان الخط</span>
+                    <input type="range" id="line-slider" min="20" max="80" step="1" value="55">
+                    <span class="val" id="line-val">55%</span>
+                </div>
+            </div>
+
+            <div class="controls-row">
+                <button class="c-btn c-pause" id="btn-pause">⏸️ إيقاف</button>
+                <button class="c-btn c-brand" id="btn-detect-brand">🏷️ الماركة</button>
+                <button class="c-btn c-snap" id="btn-snap">📸 لقطة</button>
+                <button class="c-btn c-export" id="btn-export">📊 إكسل</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- نافذة إعدادات Gemini API لتمييز الماركات -->
+    <div class="modal" id="settings-modal">
+        <div class="modal-card">
+            <h3>⚙️ إعدادات تمييز العلامات التجارية</h3>
+            <p>للتعرف الدقيق على ماركة السيارة (تويوتا، هيونداي، مرسيدس...) وموديلها ولونها، أدخل مفتاح <b>Google Gemini API</b> المجاني:</p>
+            <input type="password" id="api-key-input" class="input-field" placeholder="AIzaSy...">
+            <div class="toggle-row">
+                <span>فحص تلقائي للماركة عند مرور مركبة (كل 5 ثوانٍ)</span>
+                <input type="checkbox" id="auto-brand-check" style="width:18px; height:18px;">
+            </div>
+            <div class="modal-actions">
+                <button class="btn-primary" id="save-settings-btn" style="padding:10px;">حفظ الإعدادات</button>
+                <button class="btn-secondary" id="close-settings-btn" style="padding:10px;">إغلاق</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- شاشة التحميل -->
+    <div id="loader">
+        <div class="spinner"></div>
+        <h3 id="loader-msg">جاري تشغيل الكاميرا ونموذج الرؤية...</h3>
+        <p style="font-size:0.8rem; color:#94a3b8;">تأكد من فتح التطبيق عبر رابط HTTPS في متصفح Chrome</p>
+    </div>
+
+    <script>
+        // 1. إنشاء Manifest ديناميكي لدعم التثبيت كتطبيق (PWA)
+        const manifestData = {
+            name: "TrafficVision Pro - رادار المرور",
+            short_name: "TrafficVision",
+            start_url: window.location.href,
+            display: "standalone",
+            background_color: "#090d16",
+            theme_color: "#090d16",
+            orientation: "portrait",
+            icons: [{
+                src: "data:image/svg+xml;charset=utf-8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="22" fill="#0f172a"/><text x="50" y="68" font-size="55" text-anchor="middle">🚦</text></svg>'),
+                sizes: "192x192",
+                type: "image/svg+xml"
+            }]
+        };
+        const manifestBlob = new Blob([JSON.stringify(manifestData)], { type: 'application/json' });
+        document.getElementById('manifest-link').setAttribute('href', URL.createObjectURL(manifestBlob));
+
+        let deferredPrompt;
+        window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault();
+            deferredPrompt = e;
+            document.getElementById('install-banner').style.display = 'flex';
+        });
+
+        document.getElementById('btn-install-app').addEventListener('click', async () => {
+            if (deferredPrompt) {
+                deferredPrompt.prompt();
+                await deferredPrompt.userChoice;
+                deferredPrompt = null;
+                document.getElementById('install-banner').style.display = 'none';
+            } else {
+                alert('لتثبيت التطبيق على Honor Magic 7 Pro: اضغط على الثلاث نقاط أعلى متصفح Chrome (⋮) ثم اختر "إضافة إلى الشاشة الرئيسية".');
+            }
+        });
+
+        // 2. المتغيرات الأساسية
+        const video = document.getElementById('video');
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        
+        let model = null;
+        let videoTrack = null;
+        let isRunning = false;
+        let isSimulation = false;
+        let lineRatio = 0.55;
+        let currentZoom = 1.0;
+
+        let counts = { car: 0, truck: 0, bus: 0, motorcycle: 0 };
+        let eventLog = [];
+        let trackedObjects = [];
+        let nextObjectId = 1;
+        let simVehicles = [];
+
+        // متغيرات المؤقت ومعدل المرور
+        let elapsedSeconds = 0;
+        let timerInterval = null;
+        let lastBrandScanTime = 0;
+
+        // تحسين تصنيف المركبات (يشمل الشاحنات والأتوبيسات والقطارات كمركبات ثقيلة)
+        const classMapping = {
+            'car': { key: 'car', label: 'سيارة ملاكي', color: '#38bdf8' },
+            'truck': { key: 'truck', label: 'شاحنة / بيك أب', color: '#f59e0b' },
+            'bus': { key: 'bus', label: 'أتوبيس / حافلة', color: '#a855f7' },
+            'train': { key: 'bus', label: 'حافلة كبيرة', color: '#a855f7' },
+            'motorcycle': { key: 'motorcycle', label: 'موتوسيكل', color: '#ec4899' },
+            'bicycle': { key: 'motorcycle', label: 'دراجة', color: '#ec4899' }
+        };
+
+        // 3. إدارة الإعدادات (Gemini API)
+        const apiKeyInput = document.getElementById('api-key-input');
+        const autoBrandCheck = document.getElementById('auto-brand-check');
+        apiKeyInput.value = localStorage.getItem('gemini_api_key') || '';
+        autoBrandCheck.checked = localStorage.getItem('auto_brand_scan') === 'true';
+
+        document.getElementById('open-settings').addEventListener('click', () => document.getElementById('settings-modal').classList.add('active'));
+        document.getElementById('close-settings-btn').addEventListener('click', () => document.getElementById('settings-modal').classList.remove('active'));
+        document.getElementById('save-settings-btn').addEventListener('click', () => {
+            localStorage.setItem('gemini_api_key', apiKeyInput.value.trim());
+            localStorage.setItem('auto_brand_scan', autoBrandCheck.checked);
+            document.getElementById('settings-modal').classList.remove('active');
+            alert('تم حفظ الإعدادات بنجاح!');
+        });
+
+        // 4. التنقل بين الشاشات
+        function showScreen(id) {
+            document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+            document.getElementById(id).classList.add('active');
+            if (id === 'home-screen') {
+                updateHomeSummary();
+            }
+        }
+
+        document.getElementById('back-home-btn').addEventListener('click', () => {
+            isRunning = false;
+            stopTimer();
+            if (video.srcObject) {
+                video.srcObject.getTracks().forEach(t => t.stop());
+            }
+            showScreen('home-screen');
+        });
+
+        // 5. المؤقت وحساب معدل السيارات في الدقيقة
+        function startTimer() {
+            if (timerInterval) clearInterval(timerInterval);
+            timerInterval = setInterval(() => {
+                if (isRunning) {
+                    elapsedSeconds++;
+                    updateTimerUI();
+                }
+            }, 1000);
+        }
+
+        function stopTimer() {
+            if (timerInterval) clearInterval(timerInterval);
+        }
+
+        function updateTimerUI() {
+            const mins = Math.floor(elapsedSeconds / 60);
+            const secs = elapsedSeconds % 60;
+            document.getElementById('timer-display').innerText = 
+                `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+            
+            const total = counts.car + counts.truck + counts.bus + counts.motorcycle;
+            const rate = elapsedSeconds > 0 ? ((total / elapsedSeconds) * 60).toFixed(1) : '0.0';
+            document.getElementById('rate-display').innerText = rate;
+        }
+
+        // 6. تشغيل الكاميرا والتحكم في الزووم
+        async function startRealCamera() {
+            document.getElementById('loader').style.display = 'flex';
+            isSimulation = false;
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: {
+                        facingMode: 'environment',
+                        width: { ideal: 1280 },
+                        height: { ideal: 720 }
+                    },
+                    audio: false
+                });
+                video.srcObject = stream;
+                videoTrack = stream.getVideoTracks()[0];
+
+                await new Promise(resolve => {
+                    video.onloadedmetadata = () => {
+                        video.play();
+                        canvas.width = video.videoWidth || window.innerWidth;
+                        canvas.height = video.videoHeight || window.innerHeight;
+                        resolve();
+                    };
+                });
+
+                // ضبط نطاق الزووم الحقيقي لكاميرا Honor Magic 7 Pro إذا كان مدعوماً
+                const capabilities = videoTrack.getCapabilities ? videoTrack.getCapabilities() : {};
+                const zoomSlider = document.getElementById('zoom-slider');
+                if (capabilities.zoom) {
+                    zoomSlider.min = capabilities.zoom.min || 1;
+                    zoomSlider.max = Math.min(capabilities.zoom.max || 10, 10);
+                    zoomSlider.step = capabilities.zoom.step || 0.1;
+                }
+
+                if (!model) {
+                    await tf.setBackend('webgl');
+                    // استخدام mobilenet_v2 الكامل لزيادة دقة تمييز الشاحنات والأتوبيسات
+                    model = await cocoSsd.load({ base: 'mobilenet_v2' });
+                }
+
+                document.getElementById('loader').style.display = 'none';
+                showScreen('radar-screen');
+                isRunning = true;
+                startTimer();
+                detectLoop();
+            } catch (err) {
+                document.getElementById('loader').style.display = 'none';
+                alert('تعذر تشغيل الكاميرا: تأكد من فتح الصفحة عبر رابط HTTPS في متصفح Chrome والسماح بصلاحية الكاميرا.\n\nتفاصيل الخطأ: ' + err.message);
+            }
+        }
+
+        document.getElementById('start-camera-btn').addEventListener('click', startRealCamera);
+
+        // التحكم في شريط الزووم (Hardware Zoom + Digital Fallback)
+        document.getElementById('zoom-slider').addEventListener('input', async (e) => {
+            currentZoom = parseFloat(e.target.value);
+            document.getElementById('zoom-val').innerText = currentZoom.toFixed(1) + 'x';
+            
+            let hardwareApplied = false;
+            if (videoTrack && videoTrack.getCapabilities) {
+                const caps = videoTrack.getCapabilities();
+                if (caps.zoom) {
+                    try {
+                        await videoTrack.applyConstraints({ advanced: [{ zoom: currentZoom }] });
+                        hardwareApplied = true;
+                    } catch (err) {}
+                }
+            }
+            if (!hardwareApplied) {
+                video.style.transform = `scale(${currentZoom})`;
+                canvas.style.transform = `scale(${currentZoom})`;
+            }
+        });
+
+        // التحكم في مكان خط العدّ
+        document.getElementById('line-slider').addEventListener('input', (e) => {
+            const val = parseInt(e.target.value);
+            lineRatio = val / 100;
+            document.getElementById('line-val').innerText = val + '%';
+        });
+
+        // 7. وضع المحاكاة التفاعلي
+        document.getElementById('start-sim-btn').addEventListener('click', () => {
+            isSimulation = true;
+            showScreen('radar-screen');
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            simVehicles = [];
+            trackedObjects = [];
+            isRunning = true;
+            startTimer();
+            detectLoop();
+        });
+
+        const simSamples = [
+            { type: 'car', brand: 'Toyota Corolla', w: 85, h: 52 },
+            { type: 'truck', brand: 'Mercedes Actros', w: 135, h: 78 },
+            { type: 'bus', brand: 'Volvo Bus', w: 145, h: 80 },
+            { type: 'car', brand: 'Hyundai Elantra', w: 85, h: 52 },
+            { type: 'motorcycle', brand: 'Yamaha', w: 48, h: 42 }
+        ];
+
+        function runSimulationFrame() {
+            ctx.fillStyle = '#1e293b';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            const roadW = Math.min(canvas.width * 0.88, 520);
+            const roadX = (canvas.width - roadW) / 2;
+            ctx.fillStyle = '#334155';
+            ctx.fillRect(roadX, 0, roadW, canvas.height);
+
+            ctx.strokeStyle = '#94a3b8';
+            ctx.lineWidth = 3;
+            ctx.setLineDash([25, 20]);
+            ctx.beginPath();
+            ctx.moveTo(canvas.width / 2, 0);
+            ctx.lineTo(canvas.width / 2, canvas.height);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            if (Math.random() < 0.035 && simVehicles.length < 6) {
+                const sample = simSamples[Math.floor(Math.random() * simSamples.length)];
+                const lane = Math.random() > 0.5 ? roadX + roadW * 0.25 : roadX + roadW * 0.75;
+                simVehicles.push({
+                    type: sample.type,
+                    brand: sample.brand,
+                    x: lane - sample.w / 2,
+                    y: -sample.h,
+                    w: sample.w,
+                    h: sample.h,
+                    speed: 3 + Math.random() * 3
+                });
+            }
+
+            let detections = [];
+            simVehicles.forEach(v => {
+                v.y += v.speed;
+                const info = classMapping[v.type];
+                ctx.fillStyle = info.color + '44';
+                ctx.fillRect(v.x, v.y, v.w, v.h);
+
+                detections.push({
+                    mapped: info,
+                    brandHint: v.brand,
+                    bbox: [v.x, v.y, v.w, v.h],
+                    centerX: v.x + v.w / 2,
+                    centerY: v.y + v.h / 2,
+                    score: 0.95
+                });
+            });
+
+            simVehicles = simVehicles.filter(v => v.y < canvas.height + 100);
+            return detections;
+        }
+
+        // 8. حلقة التحليل والرسم الرئيسية
+        async function detectLoop() {
+            if (!isRunning) return;
+
+            let detections = [];
+
+            if (isSimulation) {
+                detections = runSimulationFrame();
+            } else if (model && video.readyState === 4) {
+                const predictions = await model.detect(video);
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+                predictions.forEach(pred => {
+                    const mapped = classMapping[pred.class];
+                    // خفض عتبة الثقة للشاحنات والأتوبيسات إلى 0.35 لضمان عدم تفويتها
+                    const minScore = (pred.class === 'truck' || pred.class === 'bus') ? 0.35 : 0.45;
+                    if (mapped && pred.score >= minScore) {
+                        const [x, y, width, height] = pred.bbox;
+                        detections.push({
+                            mapped: mapped,
+                            brandHint: '',
+                            bbox: pred.bbox,
+                            centerX: x + width / 2,
+                            centerY: y + height / 2,
+                            score: pred.score
+                        });
+                    }
+                });
+            }
+
+            // رسم خط العدّ
+            const lineY = canvas.height * lineRatio;
+            ctx.beginPath();
+            ctx.moveTo(0, lineY);
+            ctx.lineTo(canvas.width, lineY);
+            ctx.strokeStyle = '#4ade80';
+            ctx.lineWidth = 4;
+            ctx.setLineDash([15, 10]);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            // رسم المربعات والتسميات
+            detections.forEach(det => {
+                const [x, y, width, height] = det.bbox;
+                const info = det.mapped;
+
+                ctx.strokeStyle = info.color;
+                ctx.lineWidth = 3;
+                ctx.strokeRect(x, y, width, height);
+
+                const labelText = det.brandHint 
+                    ? `${info.label} (${det.brandHint})` 
+                    : `${info.label} ${Math.round(det.score * 100)}%`;
+
+                ctx.fillStyle = info.color;
+                ctx.font = 'bold 14px sans-serif';
+                const textW = ctx.measureText(labelText).width;
+                ctx.fillRect(x, y - 24, textW + 12, 24);
+
+                ctx.fillStyle = '#090d16';
+                ctx.fillText(labelText, x + 6, y - 7);
+
+                ctx.fillStyle = '#ffffff';
+                ctx.beginPath();
+                ctx.arc(det.centerX, det.centerY, 5, 0, Math.PI * 2);
+                ctx.fill();
+            });
+
+            updateTracker(detections, lineY);
+            requestAnimationFrame(detectLoop);
+        }
+
+        // 9. تتبع المركبات ومنع التكرار
+        function updateTracker(detections, lineY) {
+            const maxDist = Math.max(canvas.width, canvas.height) * 0.14;
+            let updated = [];
+
+            detections.forEach(det => {
+                let match = null;
+                let minD = maxDist;
+
+                trackedObjects.forEach(obj => {
+                    if (obj.key === det.mapped.key && !obj.matched) {
+                        const d = Math.hypot(det.centerX - obj.centerX, det.centerY - obj.centerY);
+                        if (d < minD) {
+                            minD = d;
+                            match = obj;
+                        }
+                    }
+                });
+
+                if (match) {
+                    match.matched = true;
+                    const crossedDown = match.prevY < lineY && det.centerY >= lineY;
+                    const crossedUp = match.prevY > lineY && det.centerY <= lineY;
+
+                    if (!match.counted && (crossedDown || crossedUp)) {
+                        match.counted = true;
+                        registerVehicle(det.mapped, det.brandHint);
+                    }
+
+                    updated.push({
+                        id: match.id,
+                        key: det.mapped.key,
+                        centerX: det.centerX,
+                        centerY: det.centerY,
+                        prevY: det.centerY,
+                        counted: match.counted,
+                        matched: false
+                    });
+                } else {
+                    updated.push({
+                        id: nextObjectId++,
+                        key: det.mapped.key,
+                        centerX: det.centerX,
+                        centerY: det.centerY,
+                        prevY: det.centerY,
+                        counted: false,
+                        matched: false
+                    });
+                }
+            });
+
+            trackedObjects = updated;
+        }
+
+        function registerVehicle(mapped, brandHint) {
+            counts[mapped.key]++;
+            const total = counts.car + counts.truck + counts.bus + counts.motorcycle;
+
+            document.getElementById('c-total').innerText = total;
+            document.getElementById(`c-${mapped.key}`).innerText = counts[mapped.key];
+            updateTimerUI();
+
+            const now = new Date();
+            const entry = {
+                id: total,
+                type: mapped.label,
+                brand: brandHint || 'غير محدد',
+                time: now.toLocaleTimeString('en-US'),
+                date: now.toLocaleDateString('en-CA')
+            };
+            eventLog.unshift(entry);
+
+            // فحص تلقائي للماركة عبر Gemini API إذا كان مفعلاً
+            const apiKey = localStorage.getItem('gemini_api_key');
+            const autoScan = localStorage.getItem('auto_brand_scan') === 'true';
+            if (apiKey && autoScan && !isSimulation && (Date.now() - lastBrandScanTime > 5000)) {
+                lastBrandScanTime = Date.now();
+                identifyBrandWithGemini(entry);
+            }
+        }
+
+        // 10. التعرف على العلامة التجارية via Gemini API
+        async function identifyBrandWithGemini(targetLogEntry = null) {
+            const apiKey = localStorage.getItem('gemini_api_key');
+            if (!apiKey) {
+                alert('يرجى إدخال مفتاح Google Gemini API في الإعدادات (⚙️) بالصفحة الرئيسية لتفعيل تمييز العلامات التجارية.');
+                return;
+            }
+            if (isSimulation) {
+                showBrandToast('وضع المحاكاة يعرض الماركات الافتراضية تلقائياً.');
+                return;
+            }
+
+            showBrandToast('🔍 جاري تحليل الصورة للتعرف على الماركة...');
+
+            try {
+                const tempCanvas = document.createElement('canvas');
+                tempCanvas.width = 640;
+                tempCanvas.height = 360;
+                tempCanvas.getContext('2d').drawImage(video, 0, 0, 640, 360);
+                const base64Image = tempCanvas.toDataURL('image/jpeg', 0.8).split(',')[1];
+
+                const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        contents: [{
+                            parts: [
+                                { text: "حدد باختصار شديد باللغة العربية نوع وماركة ولون أبرز مركبة في الصورة (مثال: تويوتا كامري أبيض، أو شاحنة مرسيدس). إذا لم توجد مركبة اكتب: لا توجد مركبة واضحة." },
+                                { inline_data: { mime_type: "image/jpeg", data: base64Image } }
+                            ]
+                        }]
+                    })
+                });
+
+                const data = await response.json();
+                const resultText = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || 'تعذر تحديد الماركة';
+                showBrandToast(`🚘 تم الرصد: ${resultText}`);
+
+                if (targetLogEntry) {
+                    targetLogEntry.brand = resultText;
+                } else {
+                    const now = new Date();
+                    eventLog.unshift({
+                        id: eventLog.length + 1,
+                        type: 'فحص يدوي',
+                        brand: resultText,
+                        time: now.toLocaleTimeString('en-US'),
+                        date: now.toLocaleDateString('en-CA')
+                    });
+                }
+            } catch (err) {
+                showBrandToast('⚠️ خطأ في الاتصال بخدمة تحليل الماركات');
+            }
+        }
+
+        function showBrandToast(msg) {
+            const toast = document.getElementById('brand-toast');
+            document.getElementById('brand-toast-text').innerText = msg;
+            toast.style.display = 'flex';
+            setTimeout(() => { toast.style.display = 'none'; }, 4500);
+        }
+
+        document.getElementById('btn-detect-brand').addEventListener('click', () => identifyBrandWithGemini());
+
+        // 11. تحديث الواجهة الرئيسية وأزرار التحكم
+        function updateHomeSummary() {
+            const total = counts.car + counts.truck + counts.bus + counts.motorcycle;
+            const rate = elapsedSeconds > 0 ? ((total / elapsedSeconds) * 60).toFixed(1) : '0.0';
+            document.getElementById('home-total').innerText = total;
+            document.getElementById('home-rate').innerText = rate;
+
+            const listEl = document.getElementById('home-log-list');
+            if (eventLog.length === 0) return;
+
+            listEl.innerHTML = eventLog.slice(0, 20).map(item => `
+                <div class="brand-item">
+                    <div>
+                        <strong>${item.type}</strong>
+                        <div style="font-size:0.75rem; color:#94a3b8;">الماركة: ${item.brand}</div>
+                    </div>
+                    <span class="badge">${item.time}</span>
+                </div>
+            `).join('');
+        }
+
+        document.getElementById('btn-pause').addEventListener('click', function() {
+            isRunning = !isRunning;
+            if (isRunning) {
+                this.innerHTML = '⏸️ إيقاف';
+                detectLoop();
+            } else {
+                this.innerHTML = '▶️ استمرار';
+            }
+        });
+
+        document.getElementById('btn-snap').addEventListener('click', () => {
+            const snap = document.createElement('canvas');
+            snap.width = canvas.width;
+            snap.height = canvas.height;
+            const sCtx = snap.getContext('2d');
+            if (!isSimulation && video.videoWidth) sCtx.drawImage(video, 0, 0, snap.width, snap.height);
+            sCtx.drawImage(canvas, 0, 0);
+            const link = document.createElement('a');
+            link.download = `TrafficRadar_${Date.now()}.png`;
+            link.href = snap.toDataURL('image/png');
+            link.click();
+        });
+
+        document.getElementById('btn-export').addEventListener('click', () => {
+            if (eventLog.length === 0) {
+                alert('لا توجد بيانات مسجلة للتصدير بعد.');
+                return;
+            }
+            const total = counts.car + counts.truck + counts.bus + counts.motorcycle;
+            const rate = elapsedSeconds > 0 ? ((total / elapsedSeconds) * 60).toFixed(1) : '0.0';
+            let csv = `\uFEFFملخص الجلسة,الإجمالي: ${total},المدة (ثانية): ${elapsedSeconds},المعدل (مركبة/دقيقة): ${rate}\n\n`;
+            csv += "الرقم,نوع المركبة,العلامة التجارية / الوصف,التاريخ,الوقت\n";
+            eventLog.slice().reverse().forEach(r => {
+                csv += `${r.id},"${r.type}","${r.brand}",${r.date},${r.time}\n`;
+            });
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = `TrafficVision_Report_${new Date().toISOString().slice(0,10)}.csv`;
+            link.click();
+        });
+
+        document.getElementById('reset-session-btn').addEventListener('click', () => {
+            if (confirm('تصفير العدادات والمؤقت وبدء جلسة جديدة؟')) {
+                counts = { car: 0, truck: 0, bus: 0, motorcycle: 0 };
+                eventLog = [];
+                trackedObjects = [];
+                elapsedSeconds = 0;
+                ['total', 'car', 'truck', 'bus', 'motorcycle'].forEach(k => document.getElementById(`c-${k}`).innerText = '0');
+                updateTimerUI();
+            }
+        });
+    </script>
+</body>
+</html>
